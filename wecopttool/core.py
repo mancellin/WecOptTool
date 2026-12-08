@@ -1881,7 +1881,7 @@ def write_netcdf(fpath: Union[str, Path], data: Dataset) -> None:
     --------
     read_netcdf,
     """
-    cpy.export_dataset(fpath, data, format="netcdf")
+    cpy.io.xarray.separate_complex_values(data).to_netcdf(fpath)
 
 
 def check_radiation_damping(
@@ -2202,6 +2202,13 @@ def run_bem(
     if getattr(wec_im, "center_of_mass", None) is None:
         wec_im.center_of_mass = wec_im.center_of_buoyancy
         _log.warning("Using the geometric centroid as the center of gravity (COG).")
+    # Capytaine 2.x requires a `rotation_center` attribute on the body for
+    # rigid body hydrostatics and inertia; Capytaine 3.x stores it in the dofs.
+    if cpy.__version__.startswith("2.") and getattr(wec_im, "rotation_center", None) is None:
+        wec_im.rotation_center = wec_im.center_of_mass
+        _log.warning(
+            "Using the center of gravity (COG) as the rotation center " +
+            "for hydrostatics.")
     if not hasattr(wec_im, 'inertia_matrix'):
         if wec_im.mass is None:
             wec_im.mass = rho*wec_im.immersed_part().volume
@@ -2216,7 +2223,6 @@ def run_bem(
                      'used for calculating the inertia matrix.')
         wec_im.inertia_matrix = wec_im.compute_rigid_body_inertia(rho=rho)
     wec_im = wec_im.immersed_part()
-    wec_im.name = f"{wec_im.name}_immersed"
     if not hasattr(wec_im, 'hydrostatic_stiffness'):
         _log.warning('FloatingBody has no hydrostatic_stiffness field. ' +
                      'Capytaine will auto-populate the hydrostatic ' +
